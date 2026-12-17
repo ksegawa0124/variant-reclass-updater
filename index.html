@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>バリアント病原性分類 更新調査</title>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<style>
+  :root { --fg:#1f2937; --muted:#6b7280; --line:#e5e7eb; --accent:#2563eb; --warn:#fff7d6; --bg:#f8fafc; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif; color:var(--fg); background:var(--bg); }
+  main { max-width: 1100px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 1.5rem; margin: 0 0 6px; }
+  p.lead { color: var(--muted); margin: 0 0 20px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:18px 20px; margin-bottom:16px; }
+  .row { display:flex; gap:16px; flex-wrap:wrap; align-items:flex-end; }
+  label { display:block; font-size:.85rem; color:var(--muted); margin-bottom:4px; }
+  input[type=number], input[type=password] { padding:8px 10px; border:1px solid var(--line); border-radius:8px; font-size:.95rem; width:180px; }
+  input[type=file] { font-size:.95rem; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:10px 18px; font-size:.95rem; cursor:pointer; }
+  button:disabled { background:#9ca3af; cursor:default; }
+  button.secondary { background:#fff; color:var(--accent); border:1px solid var(--accent); }
+  details summary { cursor:pointer; color:var(--muted); }
+  details ul { margin:8px 0 0; padding-left:20px; color:var(--muted); font-size:.9rem; line-height:1.6; }
+  progress { width:100%; height:12px; }
+  #status { font-size:.9rem; color:var(--muted); margin-top:6px; min-height:1.2em; }
+  .metrics { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+  .metric { flex:1; min-width:150px; border:1px solid var(--line); border-radius:10px; padding:10px 14px; }
+  .metric b { display:block; font-size:1.6rem; }
+  .metric span { color:var(--muted); font-size:.85rem; }
+  table { border-collapse:collapse; width:100%; font-size:.85rem; }
+  th, td { border-bottom:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top; }
+  th { background:#f1f5f9; position:sticky; top:0; }
+  tr.warn td { background:var(--warn); }
+  .tablewrap { max-height:520px; overflow:auto; border:1px solid var(--line); border-radius:8px; }
+  .hidden { display:none; }
+  footer { color:var(--muted); font-size:.8rem; margin-top:20px; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>🧬 バリアント病原性分類 更新調査</h1>
+  <p class="lead">バリアント一覧のエクセルを選ぶと、ClinVar の最新判定と、Europe PMC（論文の全文と抄録）で見つかる症例報告・機能解析の論文を集め、表との違いをまとめたエクセルを作ります。処理はすべてこのブラウザの中で行います。</p>
+
+  <div class="card">
+    <details>
+      <summary>入力エクセルの形式と注意点</summary>
+      <ul>
+        <li>1行目が見出しで、<code>遺伝子</code> <code>転写産物</code> <code>HGVS_c</code> <code>HGVS_p</code> <code>ACMG</code> <code>ClinVar判定</code> の列を読みます（列の順番は自由）。</li>
+        <li>同じ遺伝子・同じ HGVS_c の行は、1つのバリアントとしてまとめて調べます。</li>
+        <li>HGVS_c が <code>c.</code> で始まらない行（CNV など）は、自動検索の対象外です。</li>
+        <li>NCBI（ClinVar・PubMed）と Europe PMC には、遺伝子名と HGVS 表記だけが送られます。ファイルそのものは、どこにも送信されません。</li>
+        <li>論文の「種類」は、タイトルの語句から自動で推定したものです。採否は本文で確認してください。</li>
+      </ul>
+    </details>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div><label>バリアント一覧（.xlsx）</label><input type="file" id="file" accept=".xlsx,.xls"></div>
+      <div><label>「最近の論文」とみなす年</label><input type="number" id="since" min="2000" max="2100"></div>
+      <div><label>NCBI API キー（任意・約3倍速）</label><input type="password" id="apikey" autocomplete="off"></div>
+      <div><button id="start" disabled>調査を開始</button></div>
+    </div>
+    <div id="progwrap" class="hidden" style="margin-top:14px">
+      <progress id="prog" value="0" max="1"></progress>
+      <div id="status"></div>
+    </div>
+  </div>
+
+  <div id="result" class="card hidden">
+    <div class="metrics">
+      <div class="metric"><b id="m1">0</b><span>調べたバリアント</span></div>
+      <div class="metric"><b id="m2">0</b><span>ClinVar 判定の変化</span></div>
+      <div class="metric"><b id="m3">0</b><span>集めた論文</span></div>
+    </div>
+    <div class="row" style="margin-bottom:12px">
+      <button id="download">結果をダウンロード（.xlsx）</button>
+      <label style="margin:0"><input type="checkbox" id="onlyflag" checked> 変化・メモのあるものだけ表示</label>
+    </div>
+    <div class="tablewrap"><table id="tbl"></table></div>
+  </div>
+
+  <footer>データ: NCBI ClinVar / PubMed（E-utilities）、Europe PMC。研究・業務補助用のツールです。分類の変更は、原典を確認したうえで判断してください。</footer>
+</main>
+
+<script>
+'use strict';
+const EUTILS = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/';
+const EPMC = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search';
+const AA = {Ala:'A',Arg:'R',Asn:'N',Asp:'D',Cys:'C',Gln:'Q',Glu:'E',Gly:'G',His:'H',Ile:'I',Leu:'L',Lys:'K',Met:'M',Phe:'F',Pro:'P',Ser:'S',Thr:'T',Trp:'W',Tyr:'Y',Val:'V'};
+const ABBR = {'Pathogenic':'P','Likely pathogenic':'LP','Pathogenic/Likely pathogenic':'P/LP','Uncertain significance':'VUS',
+  'Likely benign':'LB','Benign':'B','Benign/Likely benign':'B/LB',
+  'Conflicting classifications of pathogenicity':'Conflicting','Conflicting interpretations of pathogenicity':'Conflicting'};
+const SHEET_NORM = {'Pathogenic':'P','Likely pathogenic':'LP','Uncertain significance':'VUS','Likely benign':'LB','Benign':'B','記載なし':'未登録','Conflicting':'Conflicting'};
+const FUN = /function|electrophysiolog|patch.clamp|in vitro|mouse|mice|zebrafish|drosophila|knock|model|mechanis|characteriz|assay|structur|kinetic|gating|biochemical|cellular|expression stud|iPSC|organoid/i;
+const CASE = /case|patient|famil|report|cohort|sibling|proband|novel|clinical|phenotyp|exome|sequencing|diagnos|spectrum/i;
+
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+$('since').value = new Date().getFullYear() - 1;
+let inputWb = null, inputName = '', outputWb = null, summaryRows = [];
+
+// ------------------------------------------------------------ HTTP
+let apiKey = '', ncbiWait = 400;
+async function getJSON(url, ncbi = true) {
+  if (ncbi) url += (apiKey ? '&api_key=' + encodeURIComponent(apiKey) : '') + '&tool=variant_reclass_updater';
+  let err;
+  for (let i = 0; i < 4; i++) {
+    try {
+      await sleep(ncbi ? ncbiWait : 150);
+      const r = await fetch(url);
+      if (r.status === 429) throw new Error('HTTP 429');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.json();
+    } catch (e) { err = e; await sleep(2000 + 3000 * i); }
+  }
+  console.warn('取得失敗', url, err);
+  return null;
+}
+
+// ------------------------------------------------------------ helpers
+const threeToOne = p => { p = p.replace(/Ter/g, '*'); for (const [k, v] of Object.entries(AA)) p = p.split(k).join(v); return p; };
+const normC = c => c.replace(/(dup|del)[ACGT]+$/, '$1');
+const paperType = t => { const f = FUN.test(t), c = CASE.test(t); return f && !c ? '機能解析' : f && c ? '症例＋機能' : c ? '症例報告/コホート' : 'その他'; };
+const decodeTitle = t => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/<[^>]+>/g, '');
+const str = v => (v === null || v === undefined) ? '' : String(v).trim();
+
+function readInput(wb) {
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  const aoa = XLSX.utils.sheet_to_json(ws, {header: 1, defval: null, raw: false});
+  const header = (aoa[0] || []).map(str);
+  const col = (names, def) => { for (const n of names) { const i = header.indexOf(n); if (i >= 0) return i; } return def; };
+  const idx = {gene: col(['遺伝子','Gene'], 0), tx: col(['転写産物','Transcript'], 1), c: col(['HGVS_c','HGVSc'], 2),
+               p: col(['HGVS_p','HGVSp'], 3), acmg: col(['ACMG'], null), cv: col(['ClinVar判定','ClinVar'], null)};
+  const map = new Map();
+  aoa.slice(1).forEach((r, k) => {
+    const g = key => idx[key] === null ? '' : str(r[idx[key]]);
+    if (!g('gene')) return;
+    const key = g('gene') + '\t' + g('c');
+    if (!map.has(key)) map.set(key, {gene: g('gene'), tx: g('tx'), c: g('c'), p: g('p').replace(/\s/g, ''), acmg: g('acmg'), cv: g('cv'), rows: []});
+    map.get(key).rows.push(k + 2);
+  });
+  return {header, aoa, variants: [...map.values()]};
+}
+
+// ------------------------------------------------------------ ClinVar
+async function clinvarSummary(ids) {
+  const s = await getJSON(EUTILS + 'esummary.fcgi?db=clinvar&retmode=json&id=' + ids.join(','));
+  if (!s) return [];
+  return ids.map(i => {
+    const d = s.result[i] || {}, g = d.germline_classification || {};
+    const rs = (d.variation_set || []).flatMap(vs => (vs.variation_xrefs || []).filter(x => x.db_source === 'dbSNP').map(x => x.db_id));
+    const pc = new Set((d.protein_change || '').split(',').map(x => x.trim()).filter(Boolean));
+    return {vcv: d.accession || '', title: d.title || '', cls: g.description || '', rev: g.review_status || '', last: g.last_evaluated || '', rs, pc};
+  });
+}
+function clinvarMatch(v, c) {
+  const t = c.title, p = v.p.replace(/\*/g, 'Ter');
+  if (t.includes(v.c) || t.includes(normC(v.c))) return true;
+  if (p.startsWith('p.')) { const core = p.split('fs')[0].slice(2); return t.includes('(' + core) || t.includes('p.' + core); }
+  return false;
+}
+async function searchClinvar(v) {
+  if (!v.c.startsWith('c.')) return [];
+  const tx = v.tx.split('.')[0], p = v.p.replace(/\*/g, 'Ter');
+  const terms = [`${v.gene}[gene] AND "${v.c}"`];
+  if (normC(v.c) !== v.c) terms.push(`${v.gene}[gene] AND "${normC(v.c)}"`);
+  if (p.startsWith('p.')) terms.push(`${v.gene}[gene] AND "${p.split('fs')[0]}"`);
+  if (tx.startsWith('NM_')) terms.push(`"${tx}" AND "${normC(v.c)}"`);
+  for (const t of terms) {
+    const r = await getJSON(EUTILS + 'esearch.fcgi?db=clinvar&retmode=json&retmax=20&term=' + encodeURIComponent(t));
+    const ids = r ? r.esearchresult.idlist : [];
+    if (!ids.length) continue;
+    const cs = await clinvarSummary(ids);
+    let hits = cs.filter(c => clinvarMatch(v, c));
+    if (!hits.length && p.startsWith('p.') && !p.includes('fs')) {
+      // 別の転写産物で登録されている場合（例: MECP2 NM_004992 c.473C>T = NM_001110792 c.509C>T）
+      const sp = threeToOne(v.p).slice(2);
+      hits = cs.filter(c => c.pc.has(sp));
+    }
+    if (hits.length) return hits;
+  }
+  return [];
+}
+
+// ------------------------------------------------------------ Literature (Europe PMC)
+function variantNames(v) {
+  const names = new Set([v.c, normC(v.c)]);
+  if (v.p.startsWith('p.')) {
+    const s = threeToOne(v.p);
+    names.add(v.p.replace(/\*/g, 'Ter')); names.add(v.p);
+    if (s.includes('fs')) { names.add(s.split('fs')[0] + 'fs'); names.add(v.p.split('fs')[0] + 'fs'); }
+    else { names.add(s.slice(2)); names.add(s.slice(2).replace('*', 'X')); names.add('p.' + s.slice(2).replace('*', 'X')); }
+  }
+  // Europe PMC では「*」がワイルドカードになるため、終止コドンは Ter / X 表記だけで検索する
+  return [...names].filter(n => n && n.length >= 4 && !n.includes('*'));
+}
+async function searchLiterature(v, genes) {
+  if (!v.c.startsWith('c.')) return [];
+  const names = variantNames(v).map(n => `"${n.replace(/"/g, '')}"`).join(' OR ');
+  const gq = [...genes].map(g => `"${g}"`).join(' OR ');
+  const q = `(${gq}) AND (${names}) AND (SRC:MED OR SRC:PMC)`;
+  const out = [];
+  let cursor = '*';
+  for (let page = 0; page < 4; page++) {
+    const r = await getJSON(`${EPMC}?format=json&resultType=lite&pageSize=100&cursorMark=${encodeURIComponent(cursor)}&query=${encodeURIComponent(q)}`, false);
+    if (!r) break;
+    for (const x of (r.resultList && r.resultList.result) || []) {
+      if (!x.pmid) continue;
+      out.push({pmid: x.pmid, year: x.pubYear || '', au: (x.authorString || '').split(',')[0], title: decodeTitle(x.title || ''),
+                journal: x.journalTitle || '', doi: x.doi || '', oa: x.isOpenAccess === 'Y'});
+    }
+    if (!r.nextCursorMark || r.nextCursorMark === cursor || out.length >= (r.hitCount || 0)) break;
+    cursor = r.nextCursorMark;
+  }
+  const seen = new Set();
+  return out.filter(p => !seen.has(p.pmid) && seen.add(p.pmid));
+}
+
+// ------------------------------------------------------------ judgement
+function compare(v, cur) {
+  const old = SHEET_NORM[v.cv] || v.cv || '（空欄）';
+  if (!v.c.startsWith('c.') || old === cur || (old === '（空欄）' && cur === '未登録')) return '';
+  if (old === '（空欄）') return '表が空欄（記入推奨）';
+  if ((['P', 'P/LP'].includes(old) && ['P', 'P/LP'].includes(cur)) || (old === 'LP' && cur === 'P/LP')) return '軽微（P/LP表記）';
+  return '変化あり';
+}
+function makeNote(v, c, cur, change, papers, since) {
+  const n = [];
+  if (change === '変化あり') n.push(`ClinVar: 表「${v.cv || '空欄'}」→ 現在「${cur}」（${c ? c.rev : ''}）`);
+  if (c && c.title.includes('=)') && v.p.startsWith('p.') && !v.p.endsWith('='))
+    n.push(`ClinVarでは同義置換（${c.title.split('(').pop().replace(')', '')}）。表のHGVS_p「${v.p}」と不一致：塩基表記の確認が必要`);
+  if (c && !c.title.includes(v.c) && !c.title.includes(normC(v.c))) n.push(`ClinVar上の表記: ${c.title}`);
+  if (['P', 'LP'].includes(v.acmg) && ['VUS', 'LB', 'B'].includes(cur)) n.push(`表はACMG ${v.acmg}、ClinVarは${cur}：根拠の再確認を推奨`);
+  const rec = papers.filter(p => p.year >= String(since));
+  const fun = rec.filter(p => paperType(p.title).includes('機能'));
+  if (fun.length) n.push(`${since}年以降の機能解析を含む論文: PMID ` + fun.map(p => p.pmid).join(', '));
+  else if (rec.length) n.push(`${since}年以降の論文: PMID ` + rec.slice(0, 5).map(p => p.pmid).join(', ') + (rec.length > 5 ? ' ほか' : ''));
+  if (!v.c.startsWith('c.')) n.push('CNVなどのため自動検索の対象外');
+  return n.join(' / ');
+}
+
+// ------------------------------------------------------------ run
+async function run() {
+  const since = parseInt($('since').value, 10) || new Date().getFullYear() - 1;
+  apiKey = $('apikey').value.trim(); ncbiWait = apiKey ? 120 : 400;
+  const today = new Date().toISOString().slice(0, 10);
+  const {header, aoa, variants: V} = readInput(inputWb);
+  $('start').disabled = true; $('progwrap').classList.remove('hidden'); $('result').classList.add('hidden');
+  const prog = $('prog'), status = $('status');
+  prog.max = V.length + 1;
+  for (let i = 0; i < V.length; i++) {
+    const v = V[i];
+    prog.value = i; status.textContent = `${i + 1}/${V.length}　${v.gene} ${v.c}`;
+    v.clinvar = await searchClinvar(v);
+    const genes = new Set([v.gene]);
+    for (const c of v.clinvar) { const m = c.title.match(/\(([^)]+)\)/); if (m) genes.add(m[1]); }
+    v.papers = await searchLiterature(v, genes);
+  }
+  prog.value = V.length; status.textContent = 'エクセルを作成中…';
+
+  const rows = [], papers = [], byRow = {};
+  for (const v of V) {
+    const c = v.clinvar[0] || null;
+    const cur = c ? (ABBR[c.cls] || c.cls) : (v.c.startsWith('c.') ? '未登録' : '—');
+    const change = compare(v, cur);
+    for (const p of v.papers) papers.push([v.gene, v.c, v.p, p.oa ? '抄録＋全文（OA論文）' : '抄録のみ', p.pmid, p.year, p.au, p.title, p.journal, p.doi, paperType(p.title), `https://pubmed.ncbi.nlm.nih.gov/${p.pmid}/`]);
+    const last = c && c.last && !c.last.startsWith('1/') ? c.last.slice(0, 10).replace(/\//g, '-') : '';
+    const link = c ? `https://www.ncbi.nlm.nih.gov/clinvar/variation/${parseInt(c.vcv.slice(3), 10)}/` : '';
+    const note = makeNote(v, c, cur, change, v.papers, since);
+    const flag = change === '変化あり' || (note && !note.startsWith('ClinVar上の表記')) ? '要確認' : '';
+    rows.push([v.gene, v.tx, v.c, v.p, v.rows.join(', '), v.acmg, v.cv || '（空欄）', cur, c ? c.rev : '', last, c ? c.vcv : '', link, change, flag,
+               v.papers.length, v.papers.filter(p => paperType(p.title).includes('機能')).length, v.papers.filter(p => p.year >= String(since)).length, note]);
+    for (const r of v.rows) byRow[r] = [cur, change, v.papers.length, note];
+  }
+
+  const wb = XLSX.utils.book_new();
+  const head1 = ['遺伝子','転写産物','HGVS_c','HGVS_p','元の表の行','ACMG(表)','ClinVar判定(表)',`ClinVar判定(${today})`,'レビュー状況','ClinVar最終評価日','VCV','ClinVarリンク','ClinVar変化','要確認','該当論文数','うち機能解析を含む',`うち${since}年以降`,'メモ'];
+  const ws1 = XLSX.utils.aoa_to_sheet([head1, ...rows]);
+  ws1['!cols'] = [10,16,18,20,10,8,14,16,30,12,14,40,12,8,8,8,8,70].map(w => ({wch: w}));
+  ws1['!autofilter'] = {ref: XLSX.utils.encode_range({s: {r: 0, c: 0}, e: {r: rows.length, c: head1.length - 1}})};
+  papers.sort((a, b) => (a[0] + a[1]).localeCompare(b[0] + b[1]) || (+b[5] || 0) - (+a[5] || 0));
+  const head2 = ['遺伝子','HGVS_c','HGVS_p','検出範囲','PMID','年','筆頭著者','タイトル','雑誌','DOI','種類(タイトルから推定)','PubMedリンク'];
+  const ws2 = XLSX.utils.aoa_to_sheet([head2, ...papers]);
+  ws2['!cols'] = [10,18,20,14,10,6,16,70,24,28,14,38].map(w => ({wch: w}));
+  ws2['!autofilter'] = {ref: XLSX.utils.encode_range({s: {r: 0, c: 0}, e: {r: papers.length, c: head2.length - 1}})};
+  const ws3 = XLSX.utils.aoa_to_sheet([[...header, `ClinVar判定(${today})`, 'ClinVar変化', '該当論文数', 'メモ'],
+    ...aoa.slice(1).map((r, k) => [...header.map((_, j) => r[j] ?? null), ...(byRow[k + 2] || ['', '', '', ''])])]);
+  const ws4 = XLSX.utils.aoa_to_sheet([
+    [`調査日: ${today}　入力: ${inputName}`],
+    ['ClinVar: E-utilities で「遺伝子[gene] AND c.表記」→ 表記ゆれ(dupA→dup) → p.表記 → 転写産物番号 の順に検索。別の転写産物で登録されたものはアミノ酸変化で照合。判定はVCV単位の集約判定。'],
+    ['論文: Europe PMC で「遺伝子名 AND (c.表記 OR p.表記 OR 1文字表記)」を検索（PubMed収載論文の抄録と、オープンアクセス論文の全文が対象）。'],
+    ['「種類」はタイトルの語句からの自動推定。採否には本文確認が必要。'],
+    ['CNV（HGVS_cがc.で始まらない行）は自動検索の対象外。'],
+    ['転写産物の番号付けが異なる論文は拾えない場合あり。']]);
+  ws4['!cols'] = [{wch: 140}];
+  XLSX.utils.book_append_sheet(wb, ws1, 'バリアント別まとめ');
+  XLSX.utils.book_append_sheet(wb, ws2, '論文リスト');
+  XLSX.utils.book_append_sheet(wb, ws3, '元の表＋更新');
+  XLSX.utils.book_append_sheet(wb, ws4, '調査方法');
+  outputWb = wb;
+  summaryRows = rows;
+
+  prog.value = prog.max; status.textContent = '完了しました';
+  $('m1').textContent = V.length;
+  $('m2').textContent = rows.filter(r => r[12] === '変化あり').length;
+  $('m3').textContent = papers.length;
+  renderTable();
+  $('result').classList.remove('hidden');
+  $('start').disabled = false;
+}
+
+function renderTable() {
+  const only = $('onlyflag').checked;
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[ch]));
+  const head = ['遺伝子', 'HGVS_c', 'HGVS_p', 'ClinVar(表)', 'ClinVar(現在)', '変化', '論文数', 'メモ'];
+  let html = '<tr>' + head.map(h => `<th>${h}</th>`).join('') + '</tr>';
+  for (const r of summaryRows) {
+    if (only && !r[12] && !r[17]) continue;
+    const cv = r[11] ? `<a href="${esc(r[11])}" target="_blank" rel="noopener">${esc(r[7])}</a>` : esc(r[7]);
+    html += `<tr class="${r[13] ? 'warn' : ''}"><td>${esc(r[0])}</td><td>${esc(r[2])}</td><td>${esc(r[3])}</td><td>${esc(r[6])}</td><td>${cv}</td><td>${esc(r[12])}</td><td>${esc(r[14])}</td><td>${esc(r[17])}</td></tr>`;
+  }
+  $('tbl').innerHTML = html;
+}
+
+$('file').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  inputName = f.name;
+  inputWb = XLSX.read(await f.arrayBuffer(), {type: 'array'});
+  $('start').disabled = false;
+});
+$('start').addEventListener('click', () => run().catch(err => { $('status').textContent = 'エラー: ' + err.message; $('start').disabled = false; }));
+$('onlyflag').addEventListener('change', renderTable);
+$('download').addEventListener('click', () => {
+  const today = new Date().toISOString().slice(0, 10);
+  XLSX.writeFile(outputWb, inputName.replace(/\.xlsx?$/i, '') + `_update_${today}.xlsx`);
+});
+</script>
+</body>
+</html>

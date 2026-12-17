@@ -6,7 +6,20 @@
 2. **LitVar2** と **PubMed** で、そのバリアントを扱った症例報告・機能解析の論文を収集
 3. 表の判定との違い、表記の不一致、最近の機能解析論文などを**メモ**として整理
 
-Web アプリ（Streamlit）とコマンドラインの両方で使えます。
+使い方は3通りあります。
+
+| 版 | 必要なもの | 論文の検索先 |
+|---|---|---|
+| **HTML版**（`index.html`） | ブラウザだけ | Europe PMC（PubMed 収載論文の抄録＋オープンアクセス論文の全文） |
+| Web アプリ（Streamlit, `app.py`） | Python | LitVar2 ＋ PubMed 抄録 |
+| コマンドライン（`variant_update.py`） | Python | LitVar2 ＋ PubMed 抄録 |
+
+## HTML版（いちばん手軽）
+- `index.html` をダウンロードしてダブルクリックで開くか、GitHub Pages の URL を開きます。
+- エクセルを選んで「調査を開始」を押すと、終わったところで結果のエクセルをダウンロードできます。
+- 処理はすべてブラウザの中で行います。ファイルそのものはどこにも送信されません。
+- GitHub Pages で公開するには、リポジトリの Settings → Pages で Branch を `main` / `/ (root)` にして Save します。
+- LitVar2 はブラウザから直接呼び出せないため、HTML版では Europe PMC を使います。集まる論文は Python 版と完全には一致しません。
 
 ## Web アプリとして使う
 
