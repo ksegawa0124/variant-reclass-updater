@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv/
+.streamlit/secrets.toml
+# 実データを誤ってコミットしないように（サンプル以外の xlsx は除外）
+*.xlsx
+!sample_variants.xlsx
